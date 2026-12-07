@@ -10,8 +10,14 @@ st.markdown("""
 div[data-testid="stMetric"] {background:rgba(120,120,120,.08); padding:12px; border-radius:12px;}
 .stPlotlyChart {border-radius:12px; overflow:hidden;}
 @media (max-width: 700px) {
-  .block-container {padding-left: .8rem; padding-right: .8rem;}
-  h1 {font-size:1.65rem !important;}
+  .block-container {padding-left: .65rem; padding-right: .65rem; padding-top: .65rem;}
+  h1 {font-size:1.55rem !important; line-height:1.2 !important;}
+  h2 {font-size:1.25rem !important;}
+  [data-testid="stSlider"] {padding-top:.35rem; padding-bottom:.55rem;}
+  [data-testid="stNumberInput"] button {min-width:2.25rem; min-height:2.25rem;}
+  [data-testid="stCheckbox"] label, [data-testid="stRadio"] label {font-size:1rem;}
+  [data-testid="stExpander"] summary {font-size:1.05rem; min-height:3rem;}
+  .stPlotlyChart {width:100% !important;}
 }
 </style>
 """, unsafe_allow_html=True)
@@ -121,8 +127,9 @@ def add_support_3d(fig, x0, kind, beam_width):
                 showlegend=False,hoverinfo="skip"))
         base_plate(base-0.245, half_x+0.12)
 
-with st.sidebar:
-    st.header("⚙️ Beam & material")
+with st.expander("⚙️ Simulation controls — adjust beam, loads and material", expanded=True):
+    st.caption("Touch-friendly controls: change any value or drag a slider; the calculations and diagrams update automatically.")
+    st.header("Beam & material")
     L = st.slider("Beam span L (m)", 2.0, 20.0, 8.0, 0.5)
     EI = st.number_input("Flexural rigidity EI (kN·m²)", min_value=1.0, value=20000.0, step=1000.0)
     n = st.select_slider("Calculation resolution", options=[201,401,801,1201], value=801)
@@ -175,7 +182,7 @@ tabs = st.tabs(["🌐 3D beam model","📈 2D engineering diagrams","🧮 Calcul
 
 with tabs[0]:
     st.subheader("Interactive 3D beam response")
-    st.caption("Drag to rotate • Pinch or scroll to zoom • Double-tap/double-click to reset view")
+    st.caption("Phone: drag with one finger to rotate, pinch with two fingers to zoom. Desktop: drag to rotate and scroll to zoom. Use the reset-camera control to return to the starting view.")
     dmax = max(float(np.max(np.abs(d))),1e-12)
     zdef = -d/dmax * (0.42*exaggeration/25)
     # Rectangular beam surface: length x width, with vertical position from computed deflection.
@@ -225,14 +232,14 @@ with tabs[0]:
         fig3.add_trace(go.Scatter3d(x=[aC+radius*np.cos(theta[-1])],y=[0],
             z=[0.22+radius*np.sin(theta[-1])],mode="markers",
             marker=dict(size=5,color="#a855f7"),showlegend=False))
-    fig3.update_layout(height=540,margin=dict(l=0,r=0,t=8,b=4),
+    fig3.update_layout(height=440,margin=dict(l=0,r=0,t=8,b=4),
         scene=dict(xaxis_title="Beam span x (m)",yaxis_title="Beam width y",zaxis_title="Vertical response (scaled)",
-        aspectmode="manual",aspectratio=dict(x=2.35,y=0.72,z=0.82),
+        aspectmode="manual",aspectratio=dict(x=1.75,y=0.82,z=0.78),
         camera=dict(eye=dict(x=1.55,y=1.65,z=1.0)),
         zaxis=dict(range=[-1.0,1.15]),bgcolor="rgba(0,0,0,0)"),
         legend=dict(orientation="h",y=1.02,x=0,font=dict(size=10)),
         template="plotly_white",hovermode="closest")
-    st.plotly_chart(fig3,use_container_width=True,config={"responsive":True,"displaylogo":False})
+    st.plotly_chart(fig3,use_container_width=True,config={"responsive":True,"displaylogo":False,"scrollZoom":True,"doubleClick":"reset","displayModeBar":True})
     st.caption("Color represents the calculated bending-moment value along the beam. Vertical displacement is visually exaggerated; the displayed shape is not to physical scale.")
     st.markdown("**Peak response**")
     a,b,c=st.columns(3)
@@ -334,4 +341,4 @@ with tabs[3]:
     st.warning("Educational simulation only—not a certified structural-design tool. Verify units, sign conventions and results before applying them to real structures.")
 
 st.divider()
-st.caption("Structural Mechanics Simulation Lab 2.0 • Responsive charts • Interactive 3D beam • Numerical analysis")
+st.caption("Structural Mechanics Simulation Lab 2.2 • Phone, tablet and desktop friendly • Interactive 3D beam • Numerical analysis")
