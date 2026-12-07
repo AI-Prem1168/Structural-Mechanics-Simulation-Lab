@@ -67,34 +67,59 @@ def arrow3d(fig, x0, z0, length, color="#d62728"):
                           hoverinfo="skip", name="Load arrow"))
 
 def add_support_3d(fig, x0, kind, beam_width):
-    """Draw a recognizable pin or roller support below the beam."""
-    half_y = max(beam_width * 0.72, 0.18)
-    if kind == "PIN":
-        top, base, half_x = -0.035, -0.62, 0.34
+    """Draw solid, closed support bodies with a ground/base plate."""
+    half_y = max(beam_width * 0.62, 0.16)
+
+    def triangular_prism(z_top, z_base, half_x, color, name):
+        # Six vertices: triangular front and rear faces, joined into a closed prism.
         xs = [x0, x0-half_x, x0+half_x, x0, x0-half_x, x0+half_x]
-        ys = [0, 0, 0, half_y, half_y, half_y]
-        zs = [top, base, base, top, base, base]
-        i, j, k = [0,0,0,3,3,3], [1,2,1,4,5,4], [2,1,4,5,4,5]
-        fig.add_trace(go.Mesh3d(x=xs,y=ys,z=zs,i=i,j=j,k=k,
-            color="#78909C",opacity=1,flatshading=True,showscale=False,name="Pin support"))
-        # Front face makes the triangular profile clear from the default camera.
-        fig.add_trace(go.Mesh3d(x=[x0,x0-half_x,x0+half_x],y=[-half_y]*3,
-            z=[top,base,base],i=[0],j=[1],k=[2],color="#90A4AE",showscale=False,
-            name="Pin support",showlegend=False))
-        fig.add_trace(go.Scatter3d(x=[x0-half_x-0.12,x0+half_x+0.12],y=[0,0],z=[base-0.03]*2,
-            mode="lines",line=dict(color="#455A64",width=7),showlegend=False,hoverinfo="skip"))
+        ys = [-half_y, -half_y, -half_y, half_y, half_y, half_y]
+        zs = [z_top, z_base, z_base, z_top, z_base, z_base]
+        faces = ([0,0,0,3,3,3,0,0,1,1,2,2],
+                 [1,2,1,4,5,4,3,4,4,5,5,3],
+                 [2,1,4,5,4,5,4,1,5,2,3,0])
+        fig.add_trace(go.Mesh3d(x=xs,y=ys,z=zs,i=faces[0],j=faces[1],k=faces[2],
+            color=color,opacity=1,flatshading=True,showscale=False,
+            name=name,showlegend=False,hoverinfo="skip"))
+
+    def base_plate(zc, half_x):
+        # Solid rectangular plate under the support.
+        hx, hy, hz = half_x, half_y*1.12, 0.045
+        vx=[x0-hx,x0+hx,x0+hx,x0-hx,x0-hx,x0+hx,x0+hx,x0-hx]
+        vy=[-hy,-hy,hy,hy,-hy,-hy,hy,hy]
+        vz=[zc-hz]*4+[zc+hz]*4
+        ii=[0,0,4,4,0,0,1,1,2,2,3,3]
+        jj=[1,2,5,6,1,5,2,6,3,7,0,4]
+        kk=[2,3,6,7,5,4,6,5,7,6,4,7]
+        fig.add_trace(go.Mesh3d(x=vx,y=vy,z=vz,i=ii,j=jj,k=kk,
+            color="#455A64",opacity=1,flatshading=True,showscale=False,
+            showlegend=False,hoverinfo="skip"))
+
+    if kind == "PIN":
+        top, base, half_x = -0.025, -0.57, 0.34
+        triangular_prism(top, base, half_x, "#78909C", "Solid pin support")
+        base_plate(base-0.06, half_x+0.12)
     else:
-        top, base, half_x = -0.035, -0.48, 0.34
-        fig.add_trace(go.Mesh3d(x=[x0,x0-half_x,x0+half_x],y=[0,0,0],
-            z=[top,base,base],i=[0],j=[1],k=[2],color="#90A4AE",showscale=False,name="Roller support"))
-        # Two visible rollers beneath the triangular rocker.
-        theta=np.linspace(0,2*np.pi,40)
-        for dx in (-0.13,0.13):
-            fig.add_trace(go.Scatter3d(x=x0+dx+0.085*np.cos(theta),y=0.085*np.sin(theta),
-                z=np.full_like(theta,base-0.10),mode="lines",
-                line=dict(color="#37474F",width=5),showlegend=False,hoverinfo="skip"))
-        fig.add_trace(go.Scatter3d(x=[x0-half_x-0.12,x0+half_x+0.12],y=[0,0],z=[base-0.20]*2,
-            mode="lines",line=dict(color="#455A64",width=7),showlegend=False,hoverinfo="skip"))
+        top, base, half_x = -0.025, -0.43, 0.34
+        triangular_prism(top, base, half_x, "#90A4AE", "Solid roller rocker")
+        # Two solid rollers, modelled as short cylinders with axes across beam width.
+        for dx in (-0.14, 0.14):
+            cx, cz, radius = x0+dx, base-0.105, 0.085
+            theta=np.linspace(0,2*np.pi,32)
+            yy=np.array([-half_y*0.78, half_y*0.78])
+            Xc=np.array([[cx+radius*np.cos(t) for t in theta] for _ in yy])
+            Zc=np.array([[cz+radius*np.sin(t) for t in theta] for _ in yy])
+            Yc=np.array([[yyi]*len(theta) for yyi in yy])
+            # Closed cylinder mesh with side quads triangulated.
+            xx=Xc.ravel().tolist(); yv=Yc.ravel().tolist(); zv=Zc.ravel().tolist()
+            ii=[]; jj=[]; kk=[]
+            for k0 in range(len(theta)):
+                k1=(k0+1)%len(theta)
+                ii.extend([k0,k0+len(theta),k0]); jj.extend([k1,k1+len(theta),k1+len(theta)]); kk.extend([k1+len(theta),k1,k0+len(theta)])
+            fig.add_trace(go.Mesh3d(x=xx,y=yv,z=zv,i=ii,j=jj,k=kk,
+                color="#37474F",opacity=1,flatshading=True,showscale=False,
+                showlegend=False,hoverinfo="skip"))
+        base_plate(base-0.245, half_x+0.12)
 
 with st.sidebar:
     st.header("⚙️ Beam & material")
@@ -174,8 +199,8 @@ with tabs[0]:
         textfont=dict(size=11,color="#263238"),name="Support labels",showlegend=False))
     # Point load
     if point_on and P > 0:
-        point_tip = float(np.interp(aP, x, zdef)) + 0.045
-        point_arrow_len = 0.82
+        point_tip = float(np.interp(aP, x, zdef)) + 0.018
+        point_arrow_len = 0.58
         arrow3d(fig3, float(aP), z0=point_tip + point_arrow_len,
                 length=point_arrow_len, color="#d62728")
         fig3.add_trace(go.Scatter3d(x=[aP],y=[0],z=[point_tip + point_arrow_len + 0.08],mode="text",
@@ -187,8 +212,8 @@ with tabs[0]:
         qmax=float(np.max(q))
         for j in sample:
             if q[j] > 0:
-                tip=float(zdef[j])+0.045
-                arrow_len=0.30+0.52*float(q[j])/qmax
+                tip=float(zdef[j])+0.018
+                arrow_len=0.22+0.34*float(q[j])/qmax
                 arrow3d(fig3,float(x[j]),z0=tip+arrow_len,length=arrow_len,color="#E69F00")
     # Applied couple shown as a curved arrow in the x-z plane
     if moment_on and C>0:
@@ -200,11 +225,11 @@ with tabs[0]:
         fig3.add_trace(go.Scatter3d(x=[aC+radius*np.cos(theta[-1])],y=[0],
             z=[0.22+radius*np.sin(theta[-1])],mode="markers",
             marker=dict(size=5,color="#a855f7"),showlegend=False))
-    fig3.update_layout(height=620,margin=dict(l=0,r=0,t=25,b=0),
+    fig3.update_layout(height=540,margin=dict(l=0,r=0,t=8,b=4),
         scene=dict(xaxis_title="Beam span x (m)",yaxis_title="Beam width y",zaxis_title="Vertical response (scaled)",
-        aspectmode="manual",aspectratio=dict(x=2.8,y=0.65,z=0.9),
-        camera=dict(eye=dict(x=1.65,y=1.5,z=1.05)),
-        zaxis=dict(range=[-1.05,1.45]),bgcolor="rgba(0,0,0,0)"),
+        aspectmode="manual",aspectratio=dict(x=2.35,y=0.72,z=0.82),
+        camera=dict(eye=dict(x=1.55,y=1.65,z=1.0)),
+        zaxis=dict(range=[-1.0,1.15]),bgcolor="rgba(0,0,0,0)"),
         legend=dict(orientation="h",y=1.02,x=0,font=dict(size=10)),
         template="plotly_white",hovermode="closest")
     st.plotly_chart(fig3,use_container_width=True,config={"responsive":True,"displaylogo":False})
