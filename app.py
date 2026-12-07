@@ -174,8 +174,11 @@ with tabs[0]:
         textfont=dict(size=11,color="#263238"),name="Support labels",showlegend=False))
     # Point load
     if point_on and P > 0:
-        arrow3d(fig3,aP)
-        fig3.add_trace(go.Scatter3d(x=[aP],y=[0],z=[0.98],mode="text",
+        point_tip = float(np.interp(aP, x, zdef)) + 0.045
+        point_arrow_len = 0.82
+        arrow3d(fig3, float(aP), z0=point_tip + point_arrow_len,
+                length=point_arrow_len, color="#d62728")
+        fig3.add_trace(go.Scatter3d(x=[aP],y=[0],z=[point_tip + point_arrow_len + 0.08],mode="text",
             text=[f"P = {P:g} kN"],textfont=dict(color="#ff6b6b",size=12),showlegend=False,hoverinfo="skip"))
     # Distributed-load arrows finish close to the beam (no floating gap).
     # Arrow length varies with q(x), so a UVL visibly changes height.
