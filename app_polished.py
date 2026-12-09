@@ -42,13 +42,17 @@ def cumulative_trapezoid(y, x):
 def solve_beam(L, n, point_on, P, aP, udl_on, w, ua, ub,
                uvl_on, q0, q1, va, vb, moment_on, C, aC, direction):
     x = np.linspace(0, L, n)
-    q = np.zeros(n)
+    q_udl = np.zeros(n)
+    q_uvl = np.zeros(n)
+
     if udl_on and ub > ua:
-        q[(x >= ua) & (x <= ub)] += w
+        q_udl[(x >= ua) & (x <= ub)] = w
+
     if uvl_on and vb > va:
         mask = (x >= va) & (x <= vb)
-        q[mask] += q0 + (q1-q0)*(x[mask]-va)/(vb-va)
+        q_uvl[mask] = q0 + (q1-q0)*(x[mask]-va)/(vb-va)
 
+    q = q_udl + q_uvl
     Q = cumulative_trapezoid(q, x)
     S = cumulative_trapezoid(q*x, x)
     total_dist, moment_dist = Q[-1], S[-1]
@@ -65,7 +69,7 @@ def solve_beam(L, n, point_on, P, aP, udl_on, w, ua, ub,
         M -= P*np.maximum(x-aP, 0)
     if moment_on:
         M -= couple*(x >= aC)
-    return x, q, V, M, RA, RB, total_dist+point_force, couple
+    return x, q, q_udl, q_uvl, V, M, RA, RB, total_dist+point_force, couple
 
 def integrate_deflection(x, M, EI):
     curvature = M/EI
@@ -73,9 +77,9 @@ def integrate_deflection(x, M, EI):
     y0 = cumulative_trapezoid(slope, x)
     return y0 - (x/x[-1])*y0[-1]
 
-def arrow3d(fig, x0, z0, length, color="#d62728"):
-    """Downward load arrow whose tip finishes just above the beam surface."""
-    fig.add_trace(go.Cone(x=[x0], y=[0], z=[z0], u=[0], v=[0], w=[-length],
+def arrow3d(fig, x0, z0, length, color="#d62728", y0=0):
+    """Draw a downward 3D load arrow with an optional width offset."""
+    fig.add_trace(go.Cone(x=[x0], y=[y0], z=[z0], u=[0], v=[0], w=[-length],
                           anchor="tail", sizemode="absolute", sizeref=0.16,
                           colorscale=[[0,color],[1,color]], showscale=False,
                           hoverinfo="skip", name="Load arrow"))
@@ -171,7 +175,7 @@ with st.expander("⚙️ Simulation controls — adjust beam, loads and material
     beam_width = st.slider("Beam width (visual units)", 0.12, 0.60, 0.28, 0.02)
     st.caption("The 3D shape is exaggerated for visibility. Calculated deflection remains based on EI.")
 
-x,q,V,M,RA,RB,total,couple = solve_beam(
+x,q,q_udl,q_uvl,V,M,RA,RB,total,couple = solve_beam(
     L,n,point_on,P,aP,udl_on,w,ua,ub,uvl_on,q0,q1,va,vb,moment_on,C,aC,direction
 )
 d = integrate_deflection(x,M,EI)
@@ -220,16 +224,37 @@ with tabs[0]:
                 length=point_arrow_len, color="#d62728")
         fig3.add_trace(go.Scatter3d(x=[aP],y=[0],z=[point_tip + point_arrow_len + 0.08],mode="text",
             text=[f"P = {P:g} kN"],textfont=dict(color="#ff6b6b",size=12),showlegend=False,hoverinfo="skip"))
-    # Distributed-load arrows finish close to the beam (no floating gap).
-    # Arrow length varies with q(x), so a UVL visibly changes height.
-    if np.max(q)>0:
-        sample=np.linspace(0,n-1,min(31,n),dtype=int)
-        qmax=float(np.max(q))
-        for j in sample:
-            if q[j] > 0:
-                tip=float(zdef[j])+0.018
-                arrow_len=0.22+0.34*float(q[j])/qmax
-                arrow3d(fig3,float(x[j]),z0=tip+arrow_len,length=arrow_len,color="#E69F00")
+    # UDL: blue arrows with equal height over its loaded region.
+    if udl_on and w > 0 and ub > ua:
+        udl_indices = np.where((x >= ua) & (x <= ub))[0]
+        if len(udl_indices) > 25:
+            udl_indices = udl_indices[np.linspace(0, len(udl_indices)-1, 25, dtype=int)]
+        for j in udl_indices:
+            tip = float(zdef[j]) + 0.018
+            arrow_len = 0.42
+            arrow3d(fig3, float(x[j]), tip + arrow_len, arrow_len,
+                    color="#1976D2", y0=-beam_width * 0.32)
+
+    # UVL: orange arrows whose height follows the varying load intensity.
+    if uvl_on and max(q0, q1) > 0 and vb > va:
+        uvl_indices = np.where((x >= va) & (x <= vb) & (q_uvl > 0))[0]
+        if len(uvl_indices) > 25:
+            uvl_indices = uvl_indices[np.linspace(0, len(uvl_indices)-1, 25, dtype=int)]
+        for j in uvl_indices:
+            tip = float(zdef[j]) + 0.018
+            arrow_len = 0.12 + 0.48 * float(q_uvl[j]) / max(q0, q1)
+            arrow3d(fig3, float(x[j]), tip + arrow_len, arrow_len,
+                    color="#E65100", y0=beam_width * 0.32)
+
+    # Labels identify the two distributed-load types in the 3D view.
+    if udl_on and w > 0 and ub > ua:
+        fig3.add_trace(go.Scatter3d(x=[(ua+ub)/2], y=[-beam_width*0.32], z=[0.78],
+            mode="text", text=["UDL"], textfont=dict(size=11,color="#1976D2"),
+            showlegend=False, hoverinfo="skip"))
+    if uvl_on and max(q0,q1) > 0 and vb > va:
+        fig3.add_trace(go.Scatter3d(x=[(va+vb)/2], y=[beam_width*0.32], z=[0.92],
+            mode="text", text=["UVL"], textfont=dict(size=11,color="#E65100"),
+            showlegend=False, hoverinfo="skip"))
     # Applied couple shown as a curved arrow in the x-z plane
     if moment_on and C>0:
         theta=np.linspace(0,1.65*np.pi,60)
@@ -260,8 +285,17 @@ with tabs[1]:
     st.caption("Each diagram is separated to keep axes, labels and curves readable on phones and laptops.")
     figload=go.Figure()
     figload.add_trace(go.Scatter(x=[0,L],y=[0,0],mode="lines",line=dict(color="#263238",width=9),name="Beam"))
-    if np.max(q)>0:
-        figload.add_trace(go.Scatter(x=x,y=q,mode="lines",fill="tozeroy",line=dict(color="#E69F00",width=2),name="Distributed load q(x)"))
+    # UDL is shown as a constant blue rectangular distribution.
+    if udl_on and w > 0 and ub > ua:
+        figload.add_trace(go.Scatter(x=x,y=q_udl,mode="lines",fill="tozeroy",
+            fillcolor="rgba(25,118,210,0.16)",line=dict(color="#1976D2",width=3),
+            name="UDL - Constant load"))
+
+    # UVL is shown separately as a varying orange distribution.
+    if uvl_on and max(q0,q1) > 0 and vb > va:
+        figload.add_trace(go.Scatter(x=x,y=q_uvl,mode="lines",fill="tozeroy",
+            fillcolor="rgba(230,81,0,0.16)",line=dict(color="#E65100",width=3,dash="dash"),
+            name="UVL - Varying load"))
     if point_on and P>0:
         figload.add_annotation(x=aP,y=0,ax=aP,ay=max(1,P*0.045),text=f"P = {P:g} kN",showarrow=True,arrowhead=2,arrowcolor="#C62828")
     if moment_on:
@@ -311,8 +345,8 @@ with tabs[1]:
 
 with tabs[2]:
     st.subheader("Equilibrium and numerical results")
-    st.latex(r"\\sum F_y=0:\\quad R_A+R_B=\\sum P_i+\\int_0^L q(x)\\,dx")
-    st.latex(r"\\sum M_A=0:\\quad R_B L=\\sum(P_i a_i)+\\int_0^L xq(x)\\,dx-\\sum C_i")
+    st.latex(r"\sum F_y=0:\quad R_A+R_B=\sum P_i+\int_0^L q(x)\,dx")
+    st.latex(r"\sum M_A=0:\quad R_B L=\sum(P_i a_i)+\int_0^L xq(x)\,dx-\sum C_i")
     k1,k2,k3=st.columns(3)
     k1.metric("Total downward load",f"{total:.4f} kN")
     k2.metric("Net applied couple (CCW +)",f"{couple:.4f} kN·m")
