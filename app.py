@@ -442,16 +442,19 @@ with tabs[4]:
         st.session_state["train_auto"] = False
     if "train_speed" not in st.session_state:
         st.session_state["train_speed"] = 2
+    def reset_train_position():
+        # Button callbacks run before the next script rerun, so widget state
+        # can be safely updated here.
+        st.session_state["train_auto"] = False
+        st.session_state["train_lead"] = -5.0
+
     ctrl1, ctrl2, ctrl3 = st.columns([1.2, 1, 1])
     with ctrl1:
         auto_on = st.toggle("▶ Start automatic movement", key="train_auto")
     with ctrl2:
         speed = st.select_slider("Train speed", options=[1, 2, 3, 4, 5], key="train_speed", help="1 = slow, 5 = fast")
     with ctrl3:
-        if st.button("↺ Reset position", use_container_width=True):
-            st.session_state["train_auto"] = False
-            st.session_state["train_lead"] = -5.0
-            st.rerun()
+        st.button("↺ Reset position", use_container_width=True, on_click=reset_train_position)
 
     max_lead = float(L + 5)
 
