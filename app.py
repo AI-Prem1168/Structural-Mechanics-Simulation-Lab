@@ -433,115 +433,143 @@ def moving_axle_analysis(L, n, axle_x, axle_load, EI):
     return xx,V,M,d,RA,RB,total,valid
 
 with tabs[4]:
-    st.subheader("🚆 Railway bridge — moving passenger train")
-    st.markdown("A passenger train crosses a simply supported bridge. As the train position changes, each axle applies a moving point load and the bridge reactions, shear force, bending moment and estimated deflection are recalculated.")
-    st.info("Model type: quasi-static moving loads. This version calculates the structural response at each train position; it does not yet model vibration, impact or resonance.")
-    if st.button("↺ Reset train to approach bridge",use_container_width=True):
-        st.session_state["train_lead"]=-5.0
-    show_forces=st.checkbox("Show downward axle-force arrows",True)
-    # Leading axle moves from before the left support to beyond the right support.
-    lead=st.slider("Train position — leading axle (m)",-5.0,float(L+5),float(L/2),0.1,
-        key="train_lead",help="Move this slider to drive the train across the bridge. The diagrams update at every position.")
-    # Slider is deliberately the direct control so it works consistently on mobile browsers.
-    axle_offsets=np.array([0.0,1.55,5.1,6.65,10.2,11.75,15.3,16.85])
-    axle_loads=np.array([115.0,115.0,82.0,82.0,82.0,82.0,82.0,82.0])
-    axle_positions=lead-axle_offsets
-    tx,tV,tM,td,tRA,tRB,ttotal,valid_axles=moving_axle_analysis(L,n,axle_positions,axle_loads,EI)
-    tiM=int(np.argmax(np.abs(tM))); tiV=int(np.argmax(np.abs(tV))); tid=int(np.argmax(np.abs(td)))
-    m1,m2,m3,m4=st.columns(4)
-    m1.metric("Bridge reaction Rₐ",f"{tRA:.2f} kN")
-    m2.metric("Bridge reaction Rᵦ",f"{tRB:.2f} kN")
-    m3.metric("Peak |B.M.|",f"{abs(tM[tiM]):.2f} kN·m")
-    m4.metric("Peak deflection",f"{td[tid]:.5f} m")
+    st.subheader("🚆 Railway bridge — automatic moving train")
+    st.markdown("Start the train and watch it repeatedly cross the bridge. The support reactions, SFD, BMD and estimated deflection recalculate at every animation step; pause whenever you like.")
+    st.info("Engineering model: quasi-static moving axle loads. The animation updates the structural response, but does not simulate vibration, impact or resonance.")
+    if "train_lead" not in st.session_state:
+        st.session_state["train_lead"] = float(L / 2)
+    if "train_auto" not in st.session_state:
+        st.session_state["train_auto"] = False
+    if "train_speed" not in st.session_state:
+        st.session_state["train_speed"] = 2
+    ctrl1, ctrl2, ctrl3 = st.columns([1.2, 1, 1])
+    with ctrl1:
+        auto_on = st.toggle("▶ Start automatic movement", key="train_auto")
+    with ctrl2:
+        speed = st.select_slider("Train speed", options=[1, 2, 3, 4, 5], key="train_speed", help="1 = slow, 5 = fast")
+    with ctrl3:
+        if st.button("↺ Reset position", use_container_width=True):
+            st.session_state["train_auto"] = False
+            st.session_state["train_lead"] = -5.0
+            st.rerun()
 
-    # 3D bridge deck, rails, sleepers and a multi-car passenger train.
-    figtrain=go.Figure()
-    add_box3d(figtrain,L/2,0,-0.20,L+0.6,1.65,0.30,"#607D8B","Bridge deck")
-    # Rails extend slightly beyond the bridge span.
-    for yy in (-0.48,0.48):
-        add_box3d(figtrain,L/2,yy,0.015,L+0.9,0.10,0.10,"#455A64","Steel rail")
-    sleeper_x=np.arange(-0.2,L+0.21,0.55)
-    for sx in sleeper_x:
-        add_box3d(figtrain,float(sx),0,-0.055,0.18,1.45,0.12,"#795548","Railway sleeper")
-    # Axle positions: two locomotive bogies and three coach bogies.
-    # Vehicle body locations follow the leading axle; all dimensions are schematic.
-    vehicles=[(lead-0.80,3.15,1.35,2.25,"#F9A825","Locomotive"),
-              (lead-5.95,4.65,1.30,1.95,"#D84315","Passenger coach 1"),
-              (lead-11.05,4.65,1.30,1.95,"#1565C0","Passenger coach 2"),
-              (lead-16.15,4.65,1.30,1.95,"#00897B","Passenger coach 3")]
-    for cx,length,width,height,color,label in vehicles:
-        # Keep a vehicle in view while any part overlaps the bridge scene window.
-        if cx+length/2 < -2 or cx-length/2 > L+2:
-            continue
-        base_z=0.93
-        add_box3d(figtrain,cx,0,base_z,length,width,height,color,label)
-        # Roof and lower chassis details.
-        add_box3d(figtrain,cx,0,base_z+height/2+0.035,length*.92,width*.94,.09,"#CFD8DC",label+" roof")
-        add_box3d(figtrain,cx,0,0.48,length*.90,width*.86,.16,"#263238",label+" chassis")
-        # Windows on both sides.
-        window_count=6 if "coach" in label else 3
-        for side in (-1,1):
-            for wi in range(window_count):
-                wx=cx-length*.36+wi*(length*.72/max(window_count-1,1))
-                add_box3d(figtrain,wx,side*(width/2+.012),1.18,.38,.025,.34,"#B3E5FC",label+" window")
-        if "coach" in label:
+    max_lead = float(L + 5)
+
+    @st.fragment(run_every=0.20 if auto_on else None)
+    def render_moving_train():
+        # Advance the train on each timed fragment rerun.
+        if auto_on:
+            step = 0.08 * float(speed)
+            next_lead = st.session_state["train_lead"] + step
+            # Loop the train back to the approach side after it clears the bridge.
+            st.session_state["train_lead"] = -5.0 if next_lead > max_lead else next_lead
+        show_forces=st.checkbox("Show downward axle-force arrows",True)
+        # The slider remains available for precise manual positioning when paused.
+        lead=st.slider("Train position — leading axle (m)",-5.0,max_lead,float(L/2),0.1,
+            key="train_lead",help="Pause automatic movement to position the train manually.")
+        st.caption(f"{'🟢 Train moving' if auto_on else '⏸️ Train paused'} • Leading axle at {lead:.2f} m • Speed {st.session_state['train_speed']}×")
+        # Slider is deliberately the direct control so it works consistently on mobile browsers.
+        axle_offsets=np.array([0.0,1.55,5.1,6.65,10.2,11.75,15.3,16.85])
+        axle_loads=np.array([115.0,115.0,82.0,82.0,82.0,82.0,82.0,82.0])
+        axle_positions=lead-axle_offsets
+        tx,tV,tM,td,tRA,tRB,ttotal,valid_axles=moving_axle_analysis(L,n,axle_positions,axle_loads,EI)
+        tiM=int(np.argmax(np.abs(tM))); tiV=int(np.argmax(np.abs(tV))); tid=int(np.argmax(np.abs(td)))
+        m1,m2,m3,m4=st.columns(4)
+        m1.metric("Bridge reaction Rₐ",f"{tRA:.2f} kN")
+        m2.metric("Bridge reaction Rᵦ",f"{tRB:.2f} kN")
+        m3.metric("Peak |B.M.|",f"{abs(tM[tiM]):.2f} kN·m")
+        m4.metric("Peak deflection",f"{td[tid]:.5f} m")
+
+        # 3D bridge deck, rails, sleepers and a multi-car passenger train.
+        figtrain=go.Figure()
+        add_box3d(figtrain,L/2,0,-0.20,L+0.6,1.65,0.30,"#607D8B","Bridge deck")
+        # Rails extend slightly beyond the bridge span.
+        for yy in (-0.48,0.48):
+            add_box3d(figtrain,L/2,yy,0.015,L+0.9,0.10,0.10,"#455A64","Steel rail")
+        sleeper_x=np.arange(-0.2,L+0.21,0.55)
+        for sx in sleeper_x:
+            add_box3d(figtrain,float(sx),0,-0.055,0.18,1.45,0.12,"#795548","Railway sleeper")
+        # Axle positions: two locomotive bogies and three coach bogies.
+        # Vehicle body locations follow the leading axle; all dimensions are schematic.
+        vehicles=[(lead-0.80,3.15,1.35,2.25,"#F9A825","Locomotive"),
+                  (lead-5.95,4.65,1.30,1.95,"#D84315","Passenger coach 1"),
+                  (lead-11.05,4.65,1.30,1.95,"#1565C0","Passenger coach 2"),
+                  (lead-16.15,4.65,1.30,1.95,"#00897B","Passenger coach 3")]
+        for cx,length,width,height,color,label in vehicles:
+            # Keep a vehicle in view while any part overlaps the bridge scene window.
+            if cx+length/2 < -2 or cx-length/2 > L+2:
+                continue
+            base_z=0.93
+            add_box3d(figtrain,cx,0,base_z,length,width,height,color,label)
+            # Roof and lower chassis details.
+            add_box3d(figtrain,cx,0,base_z+height/2+0.035,length*.92,width*.94,.09,"#CFD8DC",label+" roof")
+            add_box3d(figtrain,cx,0,0.48,length*.90,width*.86,.16,"#263238",label+" chassis")
+            # Windows on both sides.
+            window_count=6 if "coach" in label else 3
             for side in (-1,1):
-                add_box3d(figtrain,cx+length*.43,side*(width/2+.018),.92,.28,.035,.88,"#ECEFF1",label+" door")
+                for wi in range(window_count):
+                    wx=cx-length*.36+wi*(length*.72/max(window_count-1,1))
+                    add_box3d(figtrain,wx,side*(width/2+.012),1.18,.38,.025,.34,"#B3E5FC",label+" window")
+            if "coach" in label:
+                for side in (-1,1):
+                    add_box3d(figtrain,cx+length*.43,side*(width/2+.018),.92,.28,.035,.88,"#ECEFF1",label+" door")
+            else:
+                # Cab windshield and front lamps on the locomotive nose.
+                add_box3d(figtrain,cx+length*.34,0,1.25,.34,width*.78,.48,"#90CAF9","Locomotive windshield")
+                for side in (-1,1):
+                    figtrain.add_trace(go.Scatter3d(x=[cx+length*.49],y=[side*.30],z=[.78],mode="markers",
+                        marker=dict(size=7,color="#FFF59D",line=dict(color="#F9A825",width=1)),
+                        showlegend=False,name="Headlight"))
+        # Draw wheels at every axle that is currently near the scene.
+        for ax in axle_positions:
+            if -2 <= ax <= L+2:
+                for side in (-1,1):
+                    add_wheel3d(figtrain,float(ax),side*.48,.31)
+        if show_forces:
+            for ax,p in valid_axles:
+                figtrain.add_trace(go.Scatter3d(x=[ax,ax],y=[0,0],z=[1.85,0.52],mode="lines+markers",
+                    line=dict(color="#D32F2F",width=5),marker=dict(size=[0,5],color="#D32F2F"),
+                    showlegend=False,hovertemplate=f"Axle load: {p:.0f} kN<extra></extra>"))
+                figtrain.add_trace(go.Cone(x=[ax],y=[0],z=[.70],u=[0],v=[0],w=[-.18],
+                    anchor="tail",sizemode="absolute",sizeref=.14,colorscale=[[0,"#D32F2F"],[1,"#D32F2F"]],
+                    showscale=False,showlegend=False,hoverinfo="skip"))
+        figtrain.update_layout(title="3D passenger train crossing the bridge (schematic engineering model)",
+            height=510,margin=dict(l=0,r=0,t=45,b=0),template="plotly_white",
+            scene=dict(xaxis_title="Bridge span (m)",yaxis_title="Track width",zaxis_title="Height",
+                xaxis=dict(range=[-1,L+1]),yaxis=dict(range=[-1.25,1.25]),zaxis=dict(range=[-0.5,2.25]),
+                aspectmode="manual",aspectratio=dict(x=2.1,y=.65,z=.65),camera=dict(eye=dict(x=1.55,y=1.65,z=1.05))))
+        st.plotly_chart(figtrain,use_container_width=True,config={"responsive":True,"displaylogo":False,"scrollZoom":True})
+        st.caption("The train is a detailed schematic 3D model with a locomotive, passenger coaches, windows, doors, bogie positions, wheels, rails and sleepers. Geometry is illustrative, not manufacturing-scale CAD.")
+
+        st.markdown("#### Live structural response to the moving axles")
+        r1,r2=st.columns(2)
+        with r1:
+            fsv=go.Figure(go.Scatter(x=tx,y=tV,mode="lines",fill="tozeroy",line=dict(color="#1565C0",width=2.5)))
+            fsv.add_hline(y=0,line_dash="dash",line_color="gray")
+            fsv.update_layout(title="Shear Force Diagram",height=300,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="V (kN)")
+            st.plotly_chart(fsv,use_container_width=True,config={"displayModeBar":False,"responsive":True})
+        with r2:
+            fsm=go.Figure(go.Scatter(x=tx,y=tM,mode="lines",fill="tozeroy",line=dict(color="#EF6C00",width=2.5)))
+            fsm.add_hline(y=0,line_dash="dash",line_color="gray")
+            fsm.update_layout(title="Bending Moment Diagram",height=300,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="M (kN·m)")
+            st.plotly_chart(fsm,use_container_width=True,config={"displayModeBar":False,"responsive":True})
+        fdef=go.Figure()
+        fdef.add_trace(go.Scatter(x=tx,y=-td,mode="lines",line=dict(color="#8E24AA",width=3),name="Deflected shape"))
+        fdef.add_hline(y=0,line_dash="dash",line_color="gray")
+        fdef.update_layout(title="Estimated bridge deflection",height=280,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="Relative deflection (m)")
+        st.plotly_chart(fdef,use_container_width=True,config={"displayModeBar":False,"responsive":True})
+        st.write(f"**Axles currently on the bridge:** {len(valid_axles)} of {len(axle_positions)}")
+        st.write(f"**Total load currently on the bridge:** {ttotal:.2f} kN")
+        st.write(f"**Maximum moment:** {abs(tM[tiM]):.2f} kN·m at x = {tx[tiM]:.2f} m")
+        st.write(f"**Maximum shear:** {abs(tV[tiV]):.2f} kN at x = {tx[tiV]:.2f} m")
+        st.write(f"**Maximum estimated deflection:** {td[tid]:.6f} m at x = {tx[tid]:.2f} m")
+        if valid_axles:
+            st.dataframe({"Axle position on bridge (m)":[round(a,3) for a,_ in valid_axles],
+                          "Axle load (kN)":[p for _,p in valid_axles]},use_container_width=True,hide_index=True)
         else:
-            # Cab windshield and front lamps on the locomotive nose.
-            add_box3d(figtrain,cx+length*.34,0,1.25,.34,width*.78,.48,"#90CAF9","Locomotive windshield")
-            for side in (-1,1):
-                figtrain.add_trace(go.Scatter3d(x=[cx+length*.49],y=[side*.30],z=[.78],mode="markers",
-                    marker=dict(size=7,color="#FFF59D",line=dict(color="#F9A825",width=1)),
-                    showlegend=False,name="Headlight"))
-    # Draw wheels at every axle that is currently near the scene.
-    for ax in axle_positions:
-        if -2 <= ax <= L+2:
-            for side in (-1,1):
-                add_wheel3d(figtrain,float(ax),side*.48,.31)
-    if show_forces:
-        for ax,p in valid_axles:
-            figtrain.add_trace(go.Scatter3d(x=[ax,ax],y=[0,0],z=[1.85,0.52],mode="lines+markers",
-                line=dict(color="#D32F2F",width=5),marker=dict(size=[0,5],color="#D32F2F"),
-                showlegend=False,hovertemplate=f"Axle load: {p:.0f} kN<extra></extra>"))
-            figtrain.add_trace(go.Cone(x=[ax],y=[0],z=[.70],u=[0],v=[0],w=[-.18],
-                anchor="tail",sizemode="absolute",sizeref=.14,colorscale=[[0,"#D32F2F"],[1,"#D32F2F"]],
-                showscale=False,showlegend=False,hoverinfo="skip"))
-    figtrain.update_layout(title="3D passenger train crossing the bridge (schematic engineering model)",
-        height=510,margin=dict(l=0,r=0,t=45,b=0),template="plotly_white",
-        scene=dict(xaxis_title="Bridge span (m)",yaxis_title="Track width",zaxis_title="Height",
-            xaxis=dict(range=[-1,L+1]),yaxis=dict(range=[-1.25,1.25]),zaxis=dict(range=[-0.5,2.25]),
-            aspectmode="manual",aspectratio=dict(x=2.1,y=.65,z=.65),camera=dict(eye=dict(x=1.55,y=1.65,z=1.05))))
-    st.plotly_chart(figtrain,use_container_width=True,config={"responsive":True,"displaylogo":False,"scrollZoom":True})
-    st.caption("The train is a detailed schematic 3D model with a locomotive, passenger coaches, windows, doors, bogie positions, wheels, rails and sleepers. Geometry is illustrative, not manufacturing-scale CAD.")
+            st.caption("The train is currently outside the bridge span. Move the position slider to bring its axles onto the bridge.")
 
-    st.markdown("#### Live structural response to the moving axles")
-    r1,r2=st.columns(2)
-    with r1:
-        fsv=go.Figure(go.Scatter(x=tx,y=tV,mode="lines",fill="tozeroy",line=dict(color="#1565C0",width=2.5)))
-        fsv.add_hline(y=0,line_dash="dash",line_color="gray")
-        fsv.update_layout(title="Shear Force Diagram",height=300,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="V (kN)")
-        st.plotly_chart(fsv,use_container_width=True,config={"displayModeBar":False,"responsive":True})
-    with r2:
-        fsm=go.Figure(go.Scatter(x=tx,y=tM,mode="lines",fill="tozeroy",line=dict(color="#EF6C00",width=2.5)))
-        fsm.add_hline(y=0,line_dash="dash",line_color="gray")
-        fsm.update_layout(title="Bending Moment Diagram",height=300,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="M (kN·m)")
-        st.plotly_chart(fsm,use_container_width=True,config={"displayModeBar":False,"responsive":True})
-    fdef=go.Figure()
-    fdef.add_trace(go.Scatter(x=tx,y=-td,mode="lines",line=dict(color="#8E24AA",width=3),name="Deflected shape"))
-    fdef.add_hline(y=0,line_dash="dash",line_color="gray")
-    fdef.update_layout(title="Estimated bridge deflection",height=280,template="plotly_white",margin=dict(l=15,r=15,t=45,b=25),xaxis_title="x (m)",yaxis_title="Relative deflection (m)")
-    st.plotly_chart(fdef,use_container_width=True,config={"displayModeBar":False,"responsive":True})
-    st.write(f"**Axles currently on the bridge:** {len(valid_axles)} of {len(axle_positions)}")
-    st.write(f"**Total load currently on the bridge:** {ttotal:.2f} kN")
-    st.write(f"**Maximum moment:** {abs(tM[tiM]):.2f} kN·m at x = {tx[tiM]:.2f} m")
-    st.write(f"**Maximum shear:** {abs(tV[tiV]):.2f} kN at x = {tx[tiV]:.2f} m")
-    st.write(f"**Maximum estimated deflection:** {td[tid]:.6f} m at x = {tx[tid]:.2f} m")
-    if valid_axles:
-        st.dataframe({"Axle position on bridge (m)":[round(a,3) for a,_ in valid_axles],
-                      "Axle load (kN)":[p for _,p in valid_axles]},use_container_width=True,hide_index=True)
-    else:
-        st.caption("The train is currently outside the bridge span. Move the position slider to bring its axles onto the bridge.")
+    render_moving_train()
 
 st.divider()
 st.caption("BeamLab • Built for phone, tablet and desktop • Interactive 3D beam • Numerical analysis")
